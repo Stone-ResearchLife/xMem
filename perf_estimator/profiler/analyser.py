@@ -244,7 +244,16 @@ class IterationData:
                 start_time = node["ts"]
             self._cat[cat].append((start_time, node))
 
-    def layer_summary(self) -> List[Dict[str, Any]]:
+    def layer_summary(
+        self, include_untagged: bool = False, lifetime_fraction: float = 0.10
+    ) -> List[Dict[str, Any]]:
+        """Summarise layer memory, optionally adding long-lived untagged blocks.
+
+        The supplementary accounting follows the same allocation selection
+        used in our CPU/GPU validation notebooks. The default preserves xMem's
+        original layer summary. The lifetime rule is a heuristic; passing it
+        does not establish that autograd saved the selected allocation.
+        """
         layer_dict = []
         for name, layer in self.get_layers().items():
             if "loss" in name.lower() or "cross" in name.lower():
@@ -261,6 +270,70 @@ class IterationData:
                     "end": layer.end,
                     "forward_memory": [memory for memory in forward_mem],
                     "backward_memory": [memory for memory in backward_mem],
+                }
+            )
+
+        if not include_untagged:
+            return layer_dict
+        if not 0 < lifetime_fraction <= 1:
+            raise ValueError("lifetime_fraction must be greater than 0 and at most 1")
+        if self.optimiser_step is None:
+            raise RuntimeError(
+                "Cannot apply lifetime rule without an optimiser-step boundary"
+            )
+
+        step_span = float(self.end - self.start)
+        if step_span <= 0:
+            raise RuntimeError("The profiled iteration must have positive duration")
+        cutoff = lifetime_fraction * step_span
+        optimiser_start = float(self.optimiser_step[0])
+
+        # Identify allocations by address, allocation time and size, not just
+        # address: a freed address may be reused for a different allocation.
+        def key(block):
+            return (block.address, block.alloc_time, block.bytes)
+
+        accounted_for = {
+            key(block)
+            for entry in layer_dict
+            for block in entry["forward_memory"] + entry["backward_memory"]
+        }
+        # Also exclude allocations owned by a named layer but filtered from
+        # its summary, matching the exclusion used in our notebook analysis.
+        for layer in self.get_layers().values():
+            accounted_for.update(key(block) for block in layer.forward_memory)
+            accounted_for.update(key(block) for block in layer.backward_memory)
+
+        # Consider only positive-size allocations created during this iteration
+        # and before the optimiser step. Deduplicate repeated profiler records.
+        candidates = {}
+        for blocks in self.get_memory_activities().values():
+            for block in blocks:
+                block_key = key(block)
+                if (
+                    block.bytes > 0
+                    and self.start <= block.alloc_time < optimiser_start
+                    and block_key not in accounted_for
+                ):
+                    candidates[block_key] = block
+
+        # An unseen free event is treated as potentially long-lived; it does
+        # not prove that the allocation survives indefinitely or on the GPU.
+        selected = [
+            block
+            for block in candidates.values()
+            if block.free_time is None or (block.free_time - block.alloc_time) > cutoff
+        ]
+        if selected:
+            # Keep the same synthetic group as our validated notebook.
+            # Its effect on CUDA reserved-memory estimation needs further study.
+            layer_dict.append(
+                {
+                    "name": "UNTAGGED",
+                    "start": self.start,
+                    "end": self.end,
+                    "forward_memory": selected,
+                    "backward_memory": [],
                 }
             )
         return layer_dict

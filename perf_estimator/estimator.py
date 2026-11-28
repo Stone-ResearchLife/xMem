@@ -83,7 +83,12 @@ class _Estimator(ABC):
             # Thus, manually adjusting free time of the gradients is unnecessary
             zero_grad = False
 
-        layers = iteration.layer_summary()
+        # Pass the optional untagged-allocation settings to the Analyzer.
+        # When disabled, preserve the original xMem layer accounting.
+        layers = iteration.layer_summary(
+            include_untagged=self.config.include_untagged,
+            lifetime_fraction=self.config.lifetime_fraction,
+        )
         if not zero_grad:  # zero_grad is False
             for mem in layers:
                 for forward in mem.get("forward_memory", []):

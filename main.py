@@ -12,11 +12,19 @@ def main(
     model_name: Optional[str] = None,
     batch_size: int = 200,
     gpu_memory_in_gb: Union[int, float] = 8,
+    untagged: bool = False,
+    lifetime_fraction: float = 0.10,
 ):
     assert (
         (is_transformer is True and model_name is not None) or (is_transformer is False and model_name is None)
     ), "model_name must be provided when is_transformer is True"
-    _conf = Config(save2tmp=False)
+    # Pass the optional lifetime-based accounting settings to xMem.
+    # The original accounting remains the default unless explicitly enabled.
+    _conf = Config(
+        save2tmp=False,
+        include_untagged=untagged,
+        lifetime_fraction=lifetime_fraction,
+    )
     if is_transformer:
         _conf.trainer.huggingface_enable = True
         _conf.trainer.huggingface_model_name = model_name
