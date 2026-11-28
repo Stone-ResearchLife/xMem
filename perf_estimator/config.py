@@ -23,6 +23,24 @@ class Config(BaseModel):
     model_config = ConfigDict()
     name: str = Field(default="DL-Estimator", description="Project Name")
     debug: bool = Field(default=False, description="Debug Mode")
+
+    # Experimental accounting of long-lived allocations that are missing
+    # from the named-layer summary. Keep this disabled by default so existing
+    # xMem runs retain their original behaviour.
+    include_untagged: bool = Field(
+        default=False,
+        description="Enable lifetime-based accounting for untagged allocations",
+    )
+
+    # A candidate allocation must live longer than this fraction of the
+    # profiled training step, unless its free event was not observed.
+    lifetime_fraction: float = Field(
+        default=0.10,
+        gt=0.0,
+        le=1.0,
+        description="Minimum lifetime fraction for untagged allocations",
+    )
+
     save2tmp: bool = Field(default=True, description="Save to Temp Directory")
     run_id: str = Field(
         default=f"{time_now(iso8601=False)}-{str(uuid.uuid4().hex)[:4]}",
