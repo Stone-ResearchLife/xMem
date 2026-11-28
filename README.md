@@ -277,7 +277,7 @@ also counts allocations that no named layer owns, if they are created before the
 never observed are also counted. Selected blocks go into one extra `UNTAGGED` group.
 
 ```shell
-python main.py examples/convnext-base-batch130.json --untagged=True --lifetime_fraction=0.1
+python main.py ./examples/convnext-base-batch130.json -b 130 -g 8 --untagged=True --lifetime_fraction=0.1
 ```
 
 This is a heuristic: passing the lifetime rule does not prove an allocation is an activation saved by autograd. Leaving
